@@ -1,0 +1,873 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulation Trading en Temps Réel</title>
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #0f1419;
+            color: #fff;
+            overflow: hidden;
+        }
+
+        .header {
+            background: #1a1f26;
+            padding: 15px 30px;
+            border-bottom: 2px solid #2a3139;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .header h1 {
+            font-size: 24px;
+            color: #00d4ff;
+        }
+
+        .stats {
+            display: flex;
+            gap: 30px;
+            align-items: center;
+        }
+
+        .stat {
+            text-align: center;
+        }
+
+        .stat-label {
+            font-size: 11px;
+            color: #888;
+            text-transform: uppercase;
+        }
+
+        .stat-value {
+            font-size: 20px;
+            font-weight: bold;
+            margin-top: 3px;
+        }
+
+        .stat-value.positive {
+            color: #26a69a;
+        }
+
+        .stat-value.negative {
+            color: #ef5350;
+        }
+
+        .controls {
+            background: #1a1f26;
+            padding: 15px 30px;
+            border-bottom: 1px solid #2a3139;
+            display: flex;
+            gap: 15px;
+            align-items: center;
+        }
+
+        button {
+            background: #2a3139;
+            border: none;
+            color: #fff;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: background 0.3s;
+        }
+
+        button:hover {
+            background: #3a4149;
+        }
+
+        button.primary {
+            background: #26a69a;
+        }
+
+        button.primary:hover {
+            background: #2ebaaa;
+        }
+
+        button.danger {
+            background: #ef5350;
+        }
+
+        button.danger:hover {
+            background: #ff6360;
+        }
+
+        .speed-control {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .speed-control input {
+            width: 150px;
+        }
+
+        .speed-value {
+            min-width: 50px;
+            text-align: center;
+            font-weight: bold;
+            color: #00d4ff;
+        }
+
+        .charts-container {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            height: calc(100vh - 140px);
+            gap: 10px;
+            padding: 10px;
+        }
+
+        .chart-wrapper {
+            background: #1a1f26;
+            border-radius: 8px;
+            padding: 15px;
+            overflow: hidden;
+        }
+
+        .chart-title {
+            font-size: 16px;
+            font-weight: bold;
+            margin-bottom: 10px;
+            color: #00d4ff;
+        }
+
+        .chart {
+            height: calc(100% - 30px);
+        }
+
+        .position-info {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            background: #1a1f26;
+            padding: 20px;
+            border-radius: 8px;
+            border: 2px solid #26a69a;
+            min-width: 300px;
+            display: none;
+        }
+
+        .position-info.active {
+            display: block;
+        }
+
+        .position-info.long {
+            border-color: #26a69a;
+        }
+
+        .position-info.short {
+            border-color: #ef5350;
+        }
+
+        .position-header {
+            font-size: 18px;
+            font-weight: bold;
+            margin-bottom: 10px;
+        }
+
+        .position-detail {
+            display: flex;
+            justify-content: space-between;
+            margin: 5px 0;
+            font-size: 14px;
+        }
+
+        .position-detail .label {
+            color: #888;
+        }
+
+        .loading {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 24px;
+            color: #00d4ff;
+        }
+    </style>
+</head>
+<body>
+    <div class="loading" id="loading">Chargement...</div>
+
+    <div class="header">
+        <h1>📊 Simulation Trading en Temps Réel</h1>
+        <div class="stats">
+            <div class="stat">
+                <div class="stat-label">Capital</div>
+                <div class="stat-value" id="capital">10,000 $</div>
+            </div>
+            <div class="stat">
+                <div class="stat-label">P&L</div>
+                <div class="stat-value" id="pnl">0.00 $</div>
+            </div>
+            <div class="stat">
+                <div class="stat-label">Trades</div>
+                <div class="stat-value" id="trades">0</div>
+            </div>
+            <div class="stat">
+                <div class="stat-label">Win Rate</div>
+                <div class="stat-value" id="winrate">0%</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="controls">
+        <button id="startBtn" class="primary">▶️ Démarrer</button>
+        <button id="pauseBtn">⏸️ Pause</button>
+        <button id="resetBtn" class="danger">🔄 Reset</button>
+        
+        <div class="speed-control">
+            <span>Vitesse:</span>
+            <input type="range" id="speedSlider" min="0.1" max="10" step="0.1" value="1">
+            <span class="speed-value" id="speedValue">1.0x</span>
+        </div>
+    </div>
+
+    <div class="charts-container">
+        <div class="chart-wrapper">
+            <div class="chart-title">📈 Graphique 1 Heure</div>
+            <div id="chart1h" class="chart"></div>
+        </div>
+        <div class="chart-wrapper">
+            <div class="chart-title">⚡ Graphique 1 Minute (Temps Réel)</div>
+            <div id="chart1m" class="chart"></div>
+        </div>
+    </div>
+
+    <div class="position-info" id="positionInfo">
+        <div class="position-header" id="positionType">POSITION LONG</div>
+        <div class="position-detail">
+            <span class="label">Entrée:</span>
+            <span id="posEntry">-</span>
+        </div>
+        <div class="position-detail">
+            <span class="label">Stop Loss:</span>
+            <span id="posSL" style="color: #ef5350;">-</span>
+        </div>
+        <div class="position-detail">
+            <span class="label">Take Profit:</span>
+            <span id="posTP" style="color: #26a69a;">-</span>
+        </div>
+        <div class="position-detail">
+            <span class="label">P&L:</span>
+            <span id="posPnL">-</span>
+        </div>
+    </div>
+
+    <script>
+        // Classe Rectangle pour dessiner des rectangles sur Lightweight Charts
+        class Rectangle {
+            constructor(point1, point2, options) {
+                this._point1 = point1;
+                this._point2 = point2;
+                this._options = options;
+            }
+
+            renderer() {
+                return new (class {
+                    constructor(point1, point2, options) {
+                        this._p1 = point1;
+                        this._p2 = point2;
+                        this._options = options;
+                    }
+
+                    draw(ctx, chart) {
+                        ctx.save();
+
+                        const priceScale = chart.priceScale();
+                        const timeScale = chart.timeScale();
+
+                        if (priceScale.isEmpty() || timeScale.isEmpty()) {
+                            ctx.restore();
+                            return;
+                        }
+
+                        const time1 = timeScale.timeToCoordinate(this._p1.time);
+                        const time2 = timeScale.timeToCoordinate(this._p2.time);
+                        const price1 = priceScale.priceToCoordinate(this._p1.price);
+                        const price2 = priceScale.priceToCoordinate(this._p2.price);
+
+                        const left = Math.min(time1, time2);
+                        const right = Math.max(time1, time2);
+                        const top = Math.min(price1, price2);
+                        const bottom = Math.max(price1, price2);
+
+                        if (left > timeScale.width() || right < 0) {
+                            ctx.restore();
+                            return;
+                        }
+
+                        ctx.fillStyle = this._options.fillColor || 'rgba(0, 0, 255, 0.2)';
+                        ctx.fillRect(left, top, right - left, bottom - top);
+
+                        if (this._options.borderColor) {
+                            ctx.strokeStyle = this._options.borderColor;
+                            ctx.lineWidth = this._options.borderWidth || 1;
+                            ctx.strokeRect(left, top, right - left, bottom - top);
+                        }
+
+                        ctx.restore();
+                    }
+                })(this._point1, this._point2, this._options);
+            }
+        }
+    </script>
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        const socket = io();
+        
+        let candles1h = [];
+        let candles1m = [];
+        let currentCandles1m = [];
+        let initialCapital = 10000;
+        let currentPosition = null;
+        let trades = [];
+        
+        let allFVGs1h = [];
+        let allFVGs1m = [];
+        let currentTime1m = null;
+        let currentCandle1h = null;
+        let activeFVG1h = null; // FVG 1H actif à afficher sur le graphique 1M
+
+        // Lightweight Charts instances
+        let chart1h = null;
+        let candleSeries1h = null;
+        let chart1m = null;
+        let candleSeries1m = null;
+        let fvgSeries1h = [];
+        let fvgSeries1m = [];
+
+        // Initialisation des graphiques
+        function initCharts() {
+            console.log('Initialisation des graphiques Lightweight Charts...');
+            console.log('LightweightCharts disponible:', typeof LightweightCharts !== 'undefined');
+            
+            if (typeof LightweightCharts === 'undefined') {
+                console.error('LightweightCharts n\'est pas chargé !');
+                alert('Erreur: La bibliothèque de graphiques n\'est pas chargée. Rechargez la page.');
+                return;
+            }
+            
+            const container1h = document.getElementById('chart1h');
+            const container1m = document.getElementById('chart1m');
+            
+            console.log('Container 1H:', container1h, 'Width:', container1h.clientWidth, 'Height:', container1h.clientHeight);
+            console.log('Container 1M:', container1m, 'Width:', container1m.clientWidth, 'Height:', container1m.clientHeight);
+            
+            // Graphique 1H
+            chart1h = LightweightCharts.createChart(container1h, {
+                width: container1h.clientWidth,
+                height: container1h.clientHeight,
+                layout: {
+                    background: { color: '#1a1f26' },
+                    textColor: '#d1d4dc',
+                },
+                grid: {
+                    vertLines: { color: '#2a3139' },
+                    horzLines: { color: '#2a3139' },
+                },
+                timeScale: {
+                    timeVisible: true,
+                    secondsVisible: false,
+                }
+            });
+            candleSeries1h = chart1h.addCandlestickSeries({
+                upColor: '#26a69a',
+                downColor: '#ef5350',
+                borderVisible: false,
+                wickUpColor: '#26a69a',
+                wickDownColor: '#ef5350',
+            });
+            console.log('Chart 1H créé:', chart1h);
+
+            // Graphique 1M
+            chart1m = LightweightCharts.createChart(container1m, {
+                width: container1m.clientWidth,
+                height: container1m.clientHeight,
+                layout: {
+                    background: { color: '#1a1f26' },
+                    textColor: '#d1d4dc',
+                },
+                grid: {
+                    vertLines: { color: '#2a3139' },
+                    horzLines: { color: '#2a3139' },
+                },
+                timeScale: {
+                    timeVisible: true,
+                    secondsVisible: true,
+                }
+            });
+            candleSeries1m = chart1m.addCandlestickSeries({
+                upColor: '#26a69a',
+                downColor: '#ef5350',
+                borderVisible: false,
+                wickUpColor: '#26a69a',
+                wickDownColor: '#ef5350',
+            });
+            console.log('Chart 1M créé:', chart1m);
+
+            // Responsive
+            window.addEventListener('resize', () => {
+                if (chart1h && chart1m) {
+                    chart1h.applyOptions({ width: container1h.clientWidth });
+                    chart1m.applyOptions({ width: container1m.clientWidth });
+                }
+            });
+            
+            console.log('Graphiques initialisés avec succès');
+        }
+
+        // Initialisation
+        socket.on('initial-state', (data) => {
+            document.getElementById('loading').style.display = 'none';
+            initialCapital = data.capital;
+            initCharts();
+            updateStats();
+        });
+
+        // Mise à jour du graphique 1H
+        socket.on('update-1h', (data) => {
+            candles1h = data.candles;
+            currentCandle1h = data.currentCandle;
+            allFVGs1h = data.fvgs;
+            currentTime1m = data.currentTime1m;
+            
+            // Trouver le dernier FVG 1H non rempli (le plus récent)
+            if (allFVGs1h && allFVGs1h.length > 0) {
+                activeFVG1h = allFVGs1h[allFVGs1h.length - 1];
+            }
+            
+            console.log('📥 update-1h reçu:', {
+                candles: candles1h.length,
+                currentCandle: currentCandle1h ? 'oui' : 'non',
+                fvgs: allFVGs1h.length,
+                activeFVG: activeFVG1h ? activeFVG1h.type : 'aucun'
+            });
+            updateChart1h();
+        });
+
+        // Nouvelle bougie 1M
+        socket.on('new-candle', (data) => {
+            currentCandles1m.push(data.candle);
+            
+            // Garder seulement les 200 dernières bougies pour l'affichage
+            if (currentCandles1m.length > 200) {
+                currentCandles1m.shift();
+            }
+            
+            currentPosition = data.position;
+            allFVGs1m = data.fvgs1m || [];
+            updateChart1m();
+            updatePositionInfo();
+            updateStats();
+        });
+
+        // Nouvel ordre
+        socket.on('new-order', (order) => {
+            console.log('📍 Nouvel ordre:', order);
+            currentPosition = order;
+            updatePositionInfo();
+        });
+
+        // Fermeture d'ordre
+        socket.on('close-order', (data) => {
+            console.log('✅ Ordre fermé:', data.trade);
+            trades.push(data.trade);
+            currentPosition = null;
+            updatePositionInfo();
+            updateStats();
+        });
+
+        // Reset
+        socket.on('reset', (data) => {
+            candles1h = [];
+            currentCandles1m = [];
+            trades = [];
+            currentPosition = null;
+            updateChart1h();
+            updateChart1m();
+            updatePositionInfo();
+            updateStats();
+        });
+
+        // Contrôles
+        document.getElementById('startBtn').addEventListener('click', () => {
+            socket.emit('start');
+        });
+
+        document.getElementById('pauseBtn').addEventListener('click', () => {
+            socket.emit('pause');
+        });
+
+        document.getElementById('resetBtn').addEventListener('click', () => {
+            socket.emit('reset');
+        });
+
+        document.getElementById('speedSlider').addEventListener('input', (e) => {
+            const speed = parseFloat(e.target.value);
+            document.getElementById('speedValue').textContent = speed.toFixed(1) + 'x';
+            socket.emit('set-speed', speed);
+        });
+
+        // Mise à jour du graphique 1H
+        function updateChart1h() {
+            console.log('updateChart1h appelé');
+            console.log('candleSeries1h:', candleSeries1h);
+            console.log('candles1h.length:', candles1h.length);
+            console.log('currentCandle1h:', currentCandle1h);
+            
+            if (!candleSeries1h) {
+                console.error('candleSeries1h non initialisé');
+                return;
+            }
+            if (candles1h.length === 0 && !currentCandle1h) {
+                console.log('Pas de données à afficher');
+                return;
+            }
+
+            // Combiner les bougies complètes avec la bougie en cours
+            const allCandles = [...candles1h];
+            if (currentCandle1h) {
+                allCandles.push(currentCandle1h);
+            }
+
+            console.log('Nombre total de bougies:', allCandles.length);
+            console.log('Première bougie:', allCandles[0]);
+
+            // Convertir au format Lightweight Charts
+            const data = allCandles.map(c => ({
+                time: Math.floor(c.timestamp / 1000), // Convertir en secondes
+                open: c.open,
+                high: c.high,
+                low: c.low,
+                close: c.close
+            }));
+
+            console.log('Données converties:', data.slice(0, 3));
+            candleSeries1h.setData(data);
+            console.log('Données 1H définies');
+
+            // Supprimer les anciennes séries FVG
+            fvgSeries1h.forEach(series => {
+                try {
+                    chart1h.removeSeries(series);
+                } catch (e) {}
+            });
+            fvgSeries1h = [];
+
+            // Dessiner les FVG 1H avec des zones (area series)
+            if (allFVGs1h && allFVGs1h.length > 0) {
+                console.log('🎨 Affichage de', allFVGs1h.length, 'FVG 1H');
+                console.log('🎨 Premier FVG:', allFVGs1h[0]);
+                
+                allFVGs1h.forEach((fvg, idx) => {
+                    // Le FVG commence à sa propre bougie
+                    const fvgStartTime = Math.floor(fvg.timestamp / 1000);
+                    
+                    // Déterminer la fin du rectangle
+                    const maxDuration = 20 * 3600; // 20 heures max
+                    const maxEndTime = fvgStartTime + maxDuration;
+                    
+                    let endTime;
+                    if (fvg.filled && fvg.fillTimestamp) {
+                        endTime = Math.floor(fvg.fillTimestamp / 1000);
+                    } else {
+                        const lastTime = allCandles.length > 0 ? Math.floor(allCandles[allCandles.length - 1].timestamp / 1000) : fvgStartTime;
+                        endTime = Math.max(fvgStartTime + 3600, Math.min(maxEndTime, lastTime));
+                    }
+
+                    console.log(`   FVG #${idx + 1}: ${fvg.type} | time: ${fvgStartTime} → ${endTime} | price: ${fvg.bottom.toFixed(2)} → ${fvg.top.toFixed(2)}`);
+
+                    // Créer 2 lignes pour délimiter la zone FVG
+                    const color = fvg.type === 'bullish' ? '#4CAF50' : '#EF5350';
+                    
+                    // Ligne du haut
+                    const topLine = chart1h.addLineSeries({
+                        color: color,
+                        lineWidth: 2,
+                        lineStyle: 1, // Dashed
+                        priceLineVisible: false,
+                        lastValueVisible: false,
+                    });
+                    topLine.setData([
+                        { time: fvgStartTime, value: fvg.top },
+                        { time: endTime, value: fvg.top }
+                    ]);
+                    fvgSeries1h.push(topLine);
+                    
+                    // Ligne du bas
+                    const bottomLine = chart1h.addLineSeries({
+                        color: color,
+                        lineWidth: 2,
+                        lineStyle: 1, // Dashed
+                        priceLineVisible: false,
+                        lastValueVisible: false,
+                    });
+                    bottomLine.setData([
+                        { time: fvgStartTime, value: fvg.bottom },
+                        { time: endTime, value: fvg.bottom }
+                    ]);
+                    fvgSeries1h.push(bottomLine);
+                    
+                    console.log(`   ✅ FVG dessiné avec 2 lignes`);
+                });
+            } else {
+                console.log('⚠️ Aucun FVG 1H à afficher');
+            }
+
+            chart1h.timeScale().fitContent();
+        }
+
+        // Lignes de prix pour SL/TP
+        let slLine = null;
+        let tpLine = null;
+        let entryLine = null;
+
+        // Mise à jour du graphique 1M
+        function updateChart1m() {
+            console.log('updateChart1m appelé, bougies:', currentCandles1m.length);
+            
+            if (!candleSeries1m) {
+                console.error('candleSeries1m non initialisé');
+                return;
+            }
+            if (currentCandles1m.length === 0) {
+                console.log('Pas de bougies 1M à afficher');
+                return;
+            }
+
+            // Convertir au format Lightweight Charts
+            const data = currentCandles1m.map(c => ({
+                time: Math.floor(c.timestamp / 1000),
+                open: c.open,
+                high: c.high,
+                low: c.low,
+                close: c.close
+            }));
+
+            console.log('Données 1M:', data.length, 'bougies');
+            console.log('Première bougie 1M:', data[0]);
+            console.log('Dernière bougie 1M:', data[data.length - 1]);
+
+            candleSeries1m.setData(data);
+            console.log('Données 1M définies');
+
+            // Supprimer les anciennes séries FVG
+            fvgSeries1m.forEach(series => {
+                try {
+                    chart1m.removeSeries(series);
+                } catch (e) {}
+            });
+            fvgSeries1m = [];
+
+            // Dessiner le FVG 1H actif sur le graphique 1M (zone principale)
+            if (activeFVG1h && data.length > 0) {
+                console.log('🎯 Affichage du FVG 1H actif sur graphique 1M:', activeFVG1h.type);
+                
+                const startTime = data[0].time;
+                const endTime = data[data.length - 1].time;
+                
+                // Couleur plus visible pour le FVG 1H
+                const color = activeFVG1h.type === 'bullish' ? '#00D4FF' : '#FF6B00';
+                
+                // Ligne du haut (plus épaisse)
+                const topLine1h = chart1m.addLineSeries({
+                    color: color,
+                    lineWidth: 3,
+                    lineStyle: 0, // Solid
+                    priceLineVisible: false,
+                    lastValueVisible: true,
+                    title: `FVG 1H ${activeFVG1h.type.toUpperCase()}`,
+                });
+                topLine1h.setData([
+                    { time: startTime, value: activeFVG1h.top },
+                    { time: endTime, value: activeFVG1h.top }
+                ]);
+                fvgSeries1m.push(topLine1h);
+                
+                // Ligne du bas (plus épaisse)
+                const bottomLine1h = chart1m.addLineSeries({
+                    color: color,
+                    lineWidth: 3,
+                    lineStyle: 0, // Solid
+                    priceLineVisible: false,
+                    lastValueVisible: true,
+                });
+                bottomLine1h.setData([
+                    { time: startTime, value: activeFVG1h.bottom },
+                    { time: endTime, value: activeFVG1h.bottom }
+                ]);
+                fvgSeries1m.push(bottomLine1h);
+            }
+            
+            // Dessiner les FVG 1M avec des lignes
+            if (allFVGs1m && allFVGs1m.length > 0) {
+                console.log('🎨 Affichage de', allFVGs1m.length, 'FVG 1M');
+                
+                allFVGs1m.forEach((fvg, idx) => {
+                    // Le FVG commence à sa propre bougie
+                    const fvgStartTime = Math.floor(fvg.timestamp / 1000);
+                    
+                    // Durée max 30 minutes
+                    const maxDuration = 30 * 60;
+                    const maxEndTime = fvgStartTime + maxDuration;
+                    
+                    let endTime;
+                    if (fvg.filled && fvg.fillTimestamp) {
+                        endTime = Math.floor(fvg.fillTimestamp / 1000);
+                    } else {
+                        const lastTime = data.length > 0 ? data[data.length - 1].time : fvgStartTime;
+                        endTime = Math.max(fvgStartTime + 60, Math.min(maxEndTime, lastTime));
+                    }
+
+                    // Créer 2 lignes pour délimiter la zone FVG 1M (plus fines)
+                    const color = fvg.type === 'bullish' ? '#4CAF50' : '#EF5350';
+                    
+                    // Ligne du haut
+                    const topLine = chart1m.addLineSeries({
+                        color: color,
+                        lineWidth: 1,
+                        lineStyle: 1, // Dashed
+                        priceLineVisible: false,
+                        lastValueVisible: false,
+                    });
+                    topLine.setData([
+                        { time: fvgStartTime, value: fvg.top },
+                        { time: endTime, value: fvg.top }
+                    ]);
+                    fvgSeries1m.push(topLine);
+                    
+                    // Ligne du bas
+                    const bottomLine = chart1m.addLineSeries({
+                        color: color,
+                        lineWidth: 1,
+                        lineStyle: 1, // Dashed
+                        priceLineVisible: false,
+                        lastValueVisible: false,
+                    });
+                    bottomLine.setData([
+                        { time: fvgStartTime, value: fvg.bottom },
+                        { time: endTime, value: fvg.bottom }
+                    ]);
+                    fvgSeries1m.push(bottomLine);
+                });
+            }
+
+            // Supprimer les anciennes lignes
+            if (slLine) {
+                chart1m.removeSeries(slLine);
+                slLine = null;
+            }
+            if (tpLine) {
+                chart1m.removeSeries(tpLine);
+                tpLine = null;
+            }
+            if (entryLine) {
+                chart1m.removeSeries(entryLine);
+                entryLine = null;
+            }
+
+            // Position actuelle (SL et TP)
+            if (currentPosition) {
+                // Stop Loss (ligne rouge)
+                slLine = chart1m.addLineSeries({
+                    color: '#ef5350',
+                    lineWidth: 2,
+                    lineStyle: 2, // Dashed
+                    priceLineVisible: false,
+                    lastValueVisible: true,
+                    title: 'Stop Loss',
+                });
+                slLine.setData([
+                    { time: data[0].time, value: currentPosition.stopLoss },
+                    { time: data[data.length - 1].time, value: currentPosition.stopLoss }
+                ]);
+
+                // Take Profit (ligne verte)
+                tpLine = chart1m.addLineSeries({
+                    color: '#26a69a',
+                    lineWidth: 2,
+                    lineStyle: 2, // Dashed
+                    priceLineVisible: false,
+                    lastValueVisible: true,
+                    title: 'Take Profit',
+                });
+                tpLine.setData([
+                    { time: data[0].time, value: currentPosition.takeProfit },
+                    { time: data[data.length - 1].time, value: currentPosition.takeProfit }
+                ]);
+
+                // Prix d'entrée (ligne bleue)
+                entryLine = chart1m.addLineSeries({
+                    color: '#00d4ff',
+                    lineWidth: 2,
+                    priceLineVisible: false,
+                    lastValueVisible: true,
+                    title: 'Entrée',
+                });
+                entryLine.setData([
+                    { time: data[0].time, value: currentPosition.entry },
+                    { time: data[data.length - 1].time, value: currentPosition.entry }
+                ]);
+            }
+
+            chart1m.timeScale().fitContent();
+        }
+
+        // Mise à jour des infos de position
+        function updatePositionInfo() {
+            const posInfo = document.getElementById('positionInfo');
+            
+            if (currentPosition) {
+                posInfo.classList.add('active');
+                posInfo.classList.toggle('long', currentPosition.type === 'LONG');
+                posInfo.classList.toggle('short', currentPosition.type === 'SHORT');
+                
+                document.getElementById('positionType').textContent = `POSITION ${currentPosition.type}`;
+                document.getElementById('posEntry').textContent = currentPosition.entry.toFixed(2);
+                document.getElementById('posSL').textContent = currentPosition.stopLoss.toFixed(2);
+                document.getElementById('posTP').textContent = currentPosition.takeProfit.toFixed(2);
+                
+                // Calculer P&L en cours
+                if (currentCandles1m.length > 0) {
+                    const currentPrice = currentCandles1m[currentCandles1m.length - 1].close;
+                    const pnl = currentPosition.type === 'LONG' 
+                        ? currentPrice - currentPosition.entry
+                        : currentPosition.entry - currentPrice;
+                    const pnlPercent = (pnl / currentPosition.entry * 100).toFixed(2);
+                    document.getElementById('posPnL').textContent = `${pnl.toFixed(2)} (${pnlPercent}%)`;
+                    document.getElementById('posPnL').style.color = pnl >= 0 ? '#26a69a' : '#ef5350';
+                }
+            } else {
+                posInfo.classList.remove('active');
+            }
+        }
+
+        // Mise à jour des statistiques
+        function updateStats() {
+            const capital = initialCapital + trades.reduce((sum, t) => sum + t.pnl, 0);
+            const pnl = capital - initialCapital;
+            const wins = trades.filter(t => t.pnl > 0).length;
+            const winRate = trades.length > 0 ? (wins / trades.length * 100).toFixed(1) : 0;
+
+            document.getElementById('capital').textContent = capital.toFixed(0) + ' $';
+            document.getElementById('pnl').textContent = pnl.toFixed(2) + ' $';
+            document.getElementById('pnl').className = 'stat-value ' + (pnl >= 0 ? 'positive' : 'negative');
+            document.getElementById('trades').textContent = trades.length;
+            document.getElementById('winrate').textContent = winRate + '%';
+        }
+    </script>
+</body>
+</html>

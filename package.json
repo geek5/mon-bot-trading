@@ -1,0 +1,34 @@
+{
+  "name": "mon-bot-trading",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "start": "node scripts/main.js",
+    "live": "node scripts/live.js",
+    "backtest": "node scripts/main.js",
+    "backtest:custom": "node examples/backtest_custom.js",
+    "test:periods": "node examples/test_periods.js",
+    "test:install": "node scripts/test_installation.js",
+    "cache:stats": "node examples/manage_cache.js stats",
+    "cache:clean": "node examples/manage_cache.js clean",
+    "cache:clear": "node examples/manage_cache.js clear",
+    "test": "node scripts/test_installation.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@fugle/backtest": "^0.2.0",
+    "ccxt": "^4.5.7",
+    "danfojs-node": "^1.2.0",
+    "dotenv": "^17.2.3",
+    "express": "^4.21.2",
+    "plotly": "^1.0.6",
+    "plotly.js-dist-min": "^3.1.1",
+    "socket.io": "^4.8.1",
+    "technicalindicators": "^3.1.0",
+    "winston": "^3.18.3"
+  }
+}
