@@ -266,7 +266,55 @@
         </div>
     </div>
 
+    <script>
+        // Rectangle Primitive - Implémentation ISeriesPrimitive
+        class Rectangle {
+            constructor(p1, p2, options) {
+                this._p1 = p1;
+                this._p2 = p2;
+                this._options = options;
+            }
 
+            updateAllViews() {}
+
+            paneViews() {
+                return [this];
+            }
+
+            renderer() {
+                return this;
+            }
+
+            draw(target) {
+                target.useBitmapCoordinateSpace(scope => {
+                    const ctx = scope.context;
+
+                    const x1 = target.timeScale.timeToCoordinate(this._p1.time);
+                    const x2 = target.timeScale.timeToCoordinate(this._p2.time);
+                    const y1 = target.priceScale.priceToCoordinate(this._p1.price);
+                    const y2 = target.priceScale.priceToCoordinate(this._p2.price);
+
+                    if (x1 === null || x2 === null || y1 === null || y2 === null) return;
+
+                    const left = Math.round(Math.min(x1, x2) * scope.horizontalPixelRatio);
+                    const right = Math.round(Math.max(x1, x2) * scope.horizontalPixelRatio);
+                    const top = Math.round(Math.min(y1, y2) * scope.verticalPixelRatio);
+                    const bottom = Math.round(Math.max(y1, y2) * scope.verticalPixelRatio);
+
+                    ctx.fillStyle = this._options.fillColor || 'rgba(0, 0, 255, 0.2)';
+                    ctx.fillRect(left, top, right - left, bottom - top);
+
+                    if (this._options.borderColor) {
+                        ctx.strokeStyle = this._options.borderColor;
+                        ctx.lineWidth = this._options.borderWidth || 1;
+                        ctx.strokeRect(left, top, right - left, bottom - top);
+                    }
+                });
+            }
+        }
+
+        console.log('✅ Classe Rectangle chargée');
+    </script>
     <script src="/socket.io/socket.io.js"></script>
     <script>
         const socket = io();
@@ -289,8 +337,8 @@
         let candleSeries1h = null;
         let chart1m = null;
         let candleSeries1m = null;
-        let fvgPriceLines1h = [];
-        let fvgPriceLines1m = [];
+        let fvgSeries1h = [];
+        let fvgSeries1m = [];
 
         // Initialisation des graphiques
         function initCharts() {
@@ -309,8 +357,10 @@
             console.log('Container 1H:', container1h, 'Width:', container1h.clientWidth, 'Height:', container1h.clientHeight);
             console.log('Container 1M:', container1m, 'Width:', container1m.clientWidth, 'Height:', container1m.clientHeight);
             
-            const chartOptions = {
-                autoSize: true,
+            // Graphique 1H
+            chart1h = LightweightCharts.createChart(container1h, {
+                width: container1h.clientWidth,
+                height: container1h.clientHeight,
                 layout: {
                     background: { color: '#1a1f26' },
                     textColor: '#d1d4dc',
@@ -323,7 +373,7 @@
                     timeVisible: true,
                     secondsVisible: false,
                 },
-                 handleScroll: {
+                handleScroll: {
                     mouseWheel: true,
                     pressedMouseMove: true,
                     horzTouchDrag: true,
@@ -334,11 +384,8 @@
                     mouseWheel: true,
                     pinch: true,
                 }
-            };
-
-            // Graphique 1H
-            chart1h = LightweightCharts.createChart(container1h, chartOptions);
-            candleSeries1h = chart1h.addCandlestickSeries({
+            });
+            candleSeries1h = chart1h.addSeries(LightweightCharts.CandlestickSeries, {
                 upColor: '#26a69a',
                 downColor: '#ef5350',
                 borderVisible: false,
@@ -349,13 +396,33 @@
 
             // Graphique 1M
             chart1m = LightweightCharts.createChart(container1m, {
-                ...chartOptions,
+                width: container1m.clientWidth,
+                height: container1m.clientHeight,
+                layout: {
+                    background: { color: '#1a1f26' },
+                    textColor: '#d1d4dc',
+                },
+                grid: {
+                    vertLines: { color: '#2a3139' },
+                    horzLines: { color: '#2a3139' },
+                },
                 timeScale: {
                     timeVisible: true,
                     secondsVisible: true,
+                },
+                handleScroll: {
+                    mouseWheel: true,
+                    pressedMouseMove: true,
+                    horzTouchDrag: true,
+                    vertTouchDrag: true,
+                },
+                handleScale: {
+                    axisPressedMouseMove: true,
+                    mouseWheel: true,
+                    pinch: true,
                 }
             });
-            candleSeries1m = chart1m.addCandlestickSeries({
+            candleSeries1m = chart1m.addSeries(LightweightCharts.CandlestickSeries, {
                 upColor: '#26a69a',
                 downColor: '#ef5350',
                 borderVisible: false,
@@ -364,80 +431,93 @@
             });
             console.log('Chart 1M créé:', chart1m);
 
-            // Le redimensionnement est maintenant géré par autoSize: true
+            // Responsive
+            window.addEventListener('resize', () => {
+                if (chart1h && chart1m) {
+                    chart1h.applyOptions({ width: container1h.clientWidth });
+                    chart1m.applyOptions({ width: container1m.clientWidth });
+                }
+            });
             
             console.log('Graphiques initialisés avec succès');
         }
 
         // Initialisation
+        // Initialiser les graphiques dès le chargement de la page
         document.addEventListener('DOMContentLoaded', () => {
-            console.log('🚀 DOM chargé, initialisation...');
-
-            // 1. Initialiser les graphiques
+            console.log('🚀 DOM chargé, initialisation des graphiques...');
             initCharts();
+        });
 
-            // 2. Configurer les handlers de socket APRÈS l'initialisation des graphiques
-            console.log('Configurer les handlers de socket...');
-            socket.on('initial-state', (data) => {
-                document.getElementById('loading').style.display = 'none';
-                initialCapital = data.capital;
-                updateStats();
+        socket.on('initial-state', (data) => {
+            document.getElementById('loading').style.display = 'none';
+            initialCapital = data.capital;
+            updateStats();
+        });
+
+        // Mise à jour du graphique 1H
+        socket.on('update-1h', (data) => {
+            candles1h = data.candles;
+            currentCandle1h = data.currentCandle;
+            allFVGs1h = data.fvgs;
+            currentTime1m = data.currentTime1m;
+
+            // Trouver le dernier FVG 1H non rempli (le plus récent)
+            if (allFVGs1h && allFVGs1h.length > 0) {
+                activeFVG1h = allFVGs1h[allFVGs1h.length - 1];
+            }
+
+            console.log('📥 update-1h reçu:', {
+                candles: candles1h.length,
+                currentCandle: currentCandle1h ? 'oui' : 'non',
+                fvgs: allFVGs1h.length,
+                activeFVG: activeFVG1h ? activeFVG1h.type : 'aucun'
             });
+            updateChart1h();
+        });
 
-            socket.on('update-1h', (data) => {
-                candles1h = data.candles;
-                currentCandle1h = data.currentCandle;
-                allFVGs1h = data.fvgs;
-                currentTime1m = data.currentTime1m;
+        // Nouvelle bougie 1M
+        socket.on('new-candle', (data) => {
+            currentCandles1m.push(data.candle);
 
-                if (allFVGs1h && allFVGs1h.length > 0) {
-                    activeFVG1h = allFVGs1h[allFVGs1h.length - 1];
-                }
+            // Garder seulement les 200 dernières bougies pour l'affichage
+            if (currentCandles1m.length > 200) {
+                currentCandles1m.shift();
+            }
 
-                console.log('📥 update-1h reçu:', {
-                    candles: candles1h.length,
-                    currentCandle: currentCandle1h ? 'oui' : 'non',
-                    fvgs: allFVGs1h.length,
-                    activeFVG: activeFVG1h ? activeFVG1h.type : 'aucun'
-                });
-                updateChart1h();
-            });
+            currentPosition = data.position;
+            allFVGs1m = data.fvgs1m || [];
+            updateChart1m();
+            updatePositionInfo();
+            updateStats();
+        });
 
-            socket.on('new-candle', (data) => {
-                currentCandles1m.push(data.candle);
-                if (currentCandles1m.length > 200) currentCandles1m.shift();
+        // Nouvel ordre
+        socket.on('new-order', (order) => {
+            console.log('📍 Nouvel ordre:', order);
+            currentPosition = order;
+            updatePositionInfo();
+        });
 
-                currentPosition = data.position;
-                allFVGs1m = data.fvgs1m || [];
-                updateChart1m();
-                updatePositionInfo();
-                updateStats();
-            });
+        // Fermeture d'ordre
+        socket.on('close-order', (data) => {
+            console.log('✅ Ordre fermé:', data.trade);
+            trades.push(data.trade);
+            currentPosition = null;
+            updatePositionInfo();
+            updateStats();
+        });
 
-            socket.on('new-order', (order) => {
-                console.log('📍 Nouvel ordre:', order);
-                currentPosition = order;
-                updatePositionInfo();
-            });
-
-            socket.on('close-order', (data) => {
-                console.log('✅ Ordre fermé:', data.trade);
-                trades.push(data.trade);
-                currentPosition = null;
-                updatePositionInfo();
-                updateStats();
-            });
-
-            socket.on('reset', (data) => {
-                candles1h = [];
-                currentCandles1m = [];
-                trades = [];
-                currentPosition = null;
-                updateChart1h();
-                updateChart1m();
-                updatePositionInfo();
-                updateStats();
-            });
+        // Reset
+        socket.on('reset', (data) => {
+            candles1h = [];
+            currentCandles1m = [];
+            trades = [];
+            currentPosition = null;
+            updateChart1h();
+            updateChart1m();
+            updatePositionInfo();
+            updateStats();
         });
 
         // Contrôles
@@ -461,54 +541,97 @@
 
         // Mise à jour du graphique 1H
         function updateChart1h() {
-            if (!candleSeries1h) return;
+            console.log('updateChart1h appelé');
+            console.log('candleSeries1h:', candleSeries1h);
+            console.log('candles1h.length:', candles1h.length);
+            console.log('currentCandle1h:', currentCandle1h);
 
+            if (!candleSeries1h) {
+                console.error('candleSeries1h non initialisé');
+                return;
+            }
+            if (candles1h.length === 0 && !currentCandle1h) {
+                console.log('Pas de données à afficher');
+                return;
+            }
+
+            // Combiner les bougies complètes avec la bougie en cours
             const allCandles = [...candles1h];
             if (currentCandle1h) {
                 allCandles.push(currentCandle1h);
             }
 
-            if (allCandles.length === 0) return;
+            console.log('Nombre total de bougies:', allCandles.length);
+            console.log('Première bougie:', allCandles[0]);
 
+            // Convertir au format Lightweight Charts
             const data = allCandles.map(c => ({
-                time: Math.floor(c.timestamp / 1000),
+                time: Math.floor(c.timestamp / 1000), // Convertir en secondes
                 open: c.open,
                 high: c.high,
                 low: c.low,
                 close: c.close
             }));
-            candleSeries1h.setData(data);
 
-            // Supprimer les anciennes lignes FVG
-            fvgPriceLines1h.forEach(line => candleSeries1h.removePriceLine(line));
+            console.log('Données converties:', data.slice(0, 3));
+            candleSeries1h.setData(data);
+            console.log('Données 1H définies');
+
+            // Supprimer les anciens rectangles FVG
+            fvgSeries1h.forEach(rect => {
+                try {
+                    candleSeries1h.detachPrimitive(rect);
+                } catch (e) {}
+            });
             fvgSeries1h = [];
 
-            // Dessiner les FVG 1H avec des lignes de prix
+            // Dessiner les FVG 1H avec des zones (area series)
             if (allFVGs1h && allFVGs1h.length > 0) {
-                allFVGs1h.forEach(fvg => {
-                    const color = fvg.type === 'bullish' ? 'rgba(76, 175, 80, 0.5)' : 'rgba(239, 83, 80, 0.5)';
-                    const commonOptions = {
-                        lineWidth: 1,
-                        lineStyle: LightweightCharts.LineStyle.Dashed,
-                        axisLabelVisible: true,
-                        color: color,
-                    };
+                console.log('🎨 Affichage de', allFVGs1h.length, 'FVG 1H');
+                console.log('🎨 Premier FVG:', allFVGs1h[0]);
 
-                    const topLine = candleSeries1h.createPriceLine({
-                        ...commonOptions,
-                        price: fvg.top,
-                        title: 'FVG Top',
-                    });
-                    fvgPriceLines1h.push(topLine);
+                allFVGs1h.forEach((fvg, idx) => {
+                    // Le FVG commence à sa propre bougie
+                    const fvgStartTime = Math.floor(fvg.timestamp / 1000);
 
-                    const bottomLine = candleSeries1h.createPriceLine({
-                        ...commonOptions,
-                        price: fvg.bottom,
-                        title: 'FVG Bottom',
-                    });
-                    fvgPriceLines1h.push(bottomLine);
+                    // Déterminer la fin du rectangle
+                    const maxDuration = 20 * 3600; // 20 heures max
+                    const maxEndTime = fvgStartTime + maxDuration;
+
+                    let endTime;
+                    if (fvg.filled && fvg.fillTimestamp) {
+                        endTime = Math.floor(fvg.fillTimestamp / 1000);
+                    } else {
+                        const lastTime = allCandles.length > 0 ? Math.floor(allCandles[allCandles.length - 1].timestamp / 1000) : fvgStartTime;
+                        endTime = Math.max(fvgStartTime + 3600, Math.min(maxEndTime, lastTime));
+                    }
+
+                    console.log(`   FVG #${idx + 1}: ${fvg.type} | time: ${fvgStartTime} → ${endTime} | price: ${fvg.bottom.toFixed(2)} → ${fvg.top.toFixed(2)}`);
+
+                    // Créer un rectangle pour le FVG
+                    const point1 = { time: fvgStartTime, price: fvg.bottom };
+                    const point2 = { time: endTime, price: fvg.top };
+                    const color = fvg.type === 'bullish'
+                        ? 'rgba(76, 175, 80, 0.2)'
+                        : 'rgba(239, 83, 80, 0.2)';
+
+                    const rectangle = new Rectangle(point1, point2, { fillColor: color });
+
+                    console.log('   📦 Rectangle créé:', rectangle);
+                    console.log('   📦 candleSeries1h:', candleSeries1h);
+                    console.log('   📦 Méthodes disponibles:', Object.getOwnPropertyNames(Object.getPrototypeOf(candleSeries1h)));
+
+                    try {
+                        const primitive = chart1h.createPrimitive(rectangle);
+                        fvgSeries1h.push(primitive);
+                    } catch (error) {
+                        console.error('Erreur createPrimitive sur chart1h:', error);
+                    }
                 });
+            } else {
+                console.log('⚠️ Aucun FVG 1H à afficher');
             }
+
             chart1h.timeScale().fitContent();
         }
 
@@ -519,8 +642,18 @@
 
         // Mise à jour du graphique 1M
         function updateChart1m() {
-            if (!candleSeries1m || currentCandles1m.length === 0) return;
+            console.log('updateChart1m appelé, bougies:', currentCandles1m.length);
 
+            if (!candleSeries1m) {
+                console.error('candleSeries1m non initialisé');
+                return;
+            }
+            if (currentCandles1m.length === 0) {
+                console.log('Pas de bougies 1M à afficher');
+                return;
+            }
+
+            // Convertir au format Lightweight Charts
             const data = currentCandles1m.map(c => ({
                 time: Math.floor(c.timestamp / 1000),
                 open: c.open,
@@ -528,76 +661,136 @@
                 low: c.low,
                 close: c.close
             }));
+
+            console.log('Données 1M:', data.length, 'bougies');
+            console.log('Première bougie 1M:', data[0]);
+            console.log('Dernière bougie 1M:', data[data.length - 1]);
+
             candleSeries1m.setData(data);
+            console.log('Données 1M définies');
 
-            // Supprimer les anciennes lignes de prix (FVG, SL, TP, Entrée)
-            fvgPriceLines1m.forEach(line => candleSeries1m.removePriceLine(line));
+            // Supprimer les anciens rectangles FVG
+            fvgSeries1m.forEach(rect => {
+                try {
+                    candleSeries1m.detachPrimitive(rect);
+                } catch (e) {}
+            });
             fvgSeries1m = [];
-            if (slLine) candleSeries1m.removePriceLine(slLine);
-            if (tpLine) candleSeries1m.removePriceLine(tpLine);
-            if (entryLine) candleSeries1m.removePriceLine(entryLine);
-            slLine = tpLine = entryLine = null;
 
+            // Dessiner le FVG 1H actif sur le graphique 1M (rectangle)
+            if (activeFVG1h && data.length > 0) {
+                console.log('🎯 Affichage du FVG 1H actif sur graphique 1M:', activeFVG1h.type);
 
-            // Dessiner le FVG 1H actif sur le graphique 1M
-            if (activeFVG1h) {
-                const fvgOptions = {
-                    lineWidth: 1,
-                    lineStyle: LightweightCharts.LineStyle.Dotted,
-                    axisLabelVisible: true,
-                    color: 'rgba(0, 212, 255, 0.4)',
-                };
-                const topLine = candleSeries1m.createPriceLine({ ...fvgOptions, price: activeFVG1h.top, title: 'H1 FVG Top' });
-                fvgPriceLines1m.push(topLine);
-                const bottomLine = candleSeries1m.createPriceLine({ ...fvgOptions, price: activeFVG1h.bottom, title: 'H1 FVG Bottom' });
-                fvgPriceLines1m.push(bottomLine);
+                const startTime = data[0].time;
+                const endTime = data[data.length - 1].time;
+
+                const point1 = { time: startTime, price: activeFVG1h.bottom };
+                const point2 = { time: endTime, price: activeFVG1h.top };
+                const color = activeFVG1h.type === 'bullish'
+                    ? 'rgba(0, 212, 255, 0.15)'
+                    : 'rgba(255, 107, 0, 0.15)';
+
+                const rectangle = new Rectangle(point1, point2, { fillColor: color });
+                try {
+                    const primitive = chart1m.createPrimitive(rectangle);
+                    fvgSeries1m.push(primitive);
+                } catch (error) {
+                    console.error('Erreur createPrimitive sur chart1m (H1 FVG):', error);
+                }
             }
 
-            // Dessiner les FVG 1M
+            // Dessiner les FVG 1M avec rectangles (limité aux 5 derniers)
             if (allFVGs1m && allFVGs1m.length > 0) {
                 const recentFVGs = allFVGs1m.slice(-5);
-                recentFVGs.forEach(fvg => {
-                    const color = fvg.type === 'bullish' ? 'rgba(76, 175, 80, 0.5)' : 'rgba(239, 83, 80, 0.5)';
-                    const fvgOptions = {
-                        lineWidth: 1,
-                        lineStyle: LightweightCharts.LineStyle.Dashed,
-                        axisLabelVisible: true,
-                        color: color
-                    };
-                    const topLine = candleSeries1m.createPriceLine({ ...fvgOptions, price: fvg.top, title: 'M1 FVG Top' });
-                    fvgPriceLines1m.push(topLine);
-                    const bottomLine = candleSeries1m.createPriceLine({ ...fvgOptions, price: fvg.bottom, title: 'M1 FVG Bottom' });
-                    fvgPriceLines1m.push(bottomLine);
+                console.log('Affichage de', recentFVGs.length, 'FVG 1M');
+
+                recentFVGs.forEach((fvg, idx) => {
+                    const fvgStartTime = Math.floor(fvg.timestamp / 1000) + 60; // Décalage 1 bougie
+                    const maxDuration = 5 * 60; // 5 minutes max
+                    const maxEndTime = fvgStartTime + maxDuration;
+
+                    let endTime;
+                    if (fvg.filled && fvg.fillTimestamp) {
+                        endTime = Math.min(Math.floor(fvg.fillTimestamp / 1000), maxEndTime);
+                    } else {
+                        const lastTime = data.length > 0 ? data[data.length - 1].time : fvgStartTime;
+                        endTime = Math.min(maxEndTime, lastTime);
+                    }
+
+                    const point1 = { time: fvgStartTime, price: fvg.bottom };
+                    const point2 = { time: endTime, price: fvg.top };
+                    const color = fvg.type === 'bullish'
+                        ? 'rgba(76, 175, 80, 0.2)'
+                        : 'rgba(239, 83, 80, 0.2)';
+
+                    const rectangle = new Rectangle(point1, point2, { fillColor: color });
+                    try {
+                        const primitive = chart1m.createPrimitive(rectangle);
+                        fvgSeries1m.push(primitive);
+                    } catch (error) {
+                        console.error('Erreur createPrimitive sur chart1m (M1 FVG):', error);
+                    }
                 });
+            }
+
+            // Supprimer les anciennes lignes
+            if (slLine) {
+                chart1m.removeSeries(slLine);
+                slLine = null;
+            }
+            if (tpLine) {
+                chart1m.removeSeries(tpLine);
+                tpLine = null;
+            }
+            if (entryLine) {
+                chart1m.removeSeries(entryLine);
+                entryLine = null;
             }
 
             // Position actuelle (SL et TP)
             if (currentPosition) {
-                slLine = candleSeries1m.createPriceLine({
-                    price: currentPosition.stopLoss,
+                // Stop Loss (ligne rouge)
+                slLine = chart1m.addLineSeries({
                     color: '#ef5350',
                     lineWidth: 2,
-                    lineStyle: LightweightCharts.LineStyle.Dashed,
-                    axisLabelVisible: true,
-                    title: 'SL',
+                    lineStyle: 2, // Dashed
+                    priceLineVisible: false,
+                    lastValueVisible: true,
+                    title: 'Stop Loss',
                 });
-                tpLine = candleSeries1m.createPriceLine({
-                    price: currentPosition.takeProfit,
+                slLine.setData([
+                    { time: data[0].time, value: currentPosition.stopLoss },
+                    { time: data[data.length - 1].time, value: currentPosition.stopLoss }
+                ]);
+
+                // Take Profit (ligne verte)
+                tpLine = chart1m.addLineSeries({
                     color: '#26a69a',
                     lineWidth: 2,
-                    lineStyle: LightweightCharts.LineStyle.Dashed,
-                    axisLabelVisible: true,
-                    title: 'TP',
+                    lineStyle: 2, // Dashed
+                    priceLineVisible: false,
+                    lastValueVisible: true,
+                    title: 'Take Profit',
                 });
-                entryLine = candleSeries1m.createPriceLine({
-                    price: currentPosition.entry,
+                tpLine.setData([
+                    { time: data[0].time, value: currentPosition.takeProfit },
+                    { time: data[data.length - 1].time, value: currentPosition.takeProfit }
+                ]);
+
+                // Prix d'entrée (ligne bleue)
+                entryLine = chart1m.addLineSeries({
                     color: '#00d4ff',
                     lineWidth: 2,
-                    lineStyle: LightweightCharts.LineStyle.Solid,
-                    axisLabelVisible: true,
-                    title: 'Entry',
+                    priceLineVisible: false,
+                    lastValueVisible: true,
+                    title: 'Entrée',
                 });
+                entryLine.setData([
+                    { time: data[0].time, value: currentPosition.entry },
+                    { time: data[data.length - 1].time, value: currentPosition.entry }
+                ]);
             }
+
             chart1m.timeScale().fitContent();
         }
 
