@@ -84,22 +84,22 @@ class LiveSimulator {
    * Charge les données historiques
    */
   async loadData() {
-    console.log('📥 Chargement des données (1 an)...');
+    console.log('📥 Chargement des données...');
     
-    // Charger 1H pour 1 an (24h * 365j = 8760 bougies)
+    // Charger 1H pour 7 jours (24h * 7j = 168 bougies) - plus rapide avec cache
     const ohlcv1h = await this.dataFetcher.fetchCandles(
       this.config.symbol,
       '1h',
-      8760
+      200  // ~8 jours
     );
     this.candles1h = this.dataFetcher.formatCandles(ohlcv1h);
     
-    // Charger 1M depuis le début des données 1H (60min * 24h * 365j = 525600 bougies)
+    // Charger 1M pour la même période (60min * 200h = 12000 bougies)
     const since = this.candles1h[0].timestamp;
     const ohlcv1m = await this.dataFetcher.fetchCandles(
       this.config.symbol,
       '1m',
-      525600,
+      12000,
       since
     );
     this.candles1m = this.dataFetcher.formatCandles(ohlcv1m);
